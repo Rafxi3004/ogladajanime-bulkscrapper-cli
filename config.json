@@ -1,0 +1,10 @@
+{
+  "downloads_path": "./pobrane_anime",
+  "concurrent_downloads": 2,
+  "retry_attempts": 2,
+  "include_trailers": false,
+  "yt_dlp_socket_timeout_sec": 20,
+  "prefer_highest_quality_per_episode": false,
+  "fetch_stagger_ms": 500,
+  "progress_output_mode": "bar"
+}
