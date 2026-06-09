@@ -24,6 +24,9 @@ const DEFAULT_CONFIG = {
   downloader_args: "",
 };
 
+if (typeof global.nextAllowedFetchTime !== "number") {
+  global.nextAllowedFetchTime = Date.now();
+}
 const parseCliArgs = (argv) => {
   const args = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
@@ -516,6 +519,22 @@ const getEpisodes = async (cookies, animeSlug) => {
 };
 
 const fetchEpisodeLinks = async (cookies, episodeId, animeSlug) => {
+  const staggerMs = 2500; 
+  let now = Date.now();
+  let myWaitTime = 0;
+
+  if (global.nextAllowedFetchTime > now) {
+    myWaitTime = global.nextAllowedFetchTime - now;
+    global.nextAllowedFetchTime += staggerMs;
+  } else {
+    global.nextAllowedFetchTime = now + staggerMs;
+  }
+
+  if (myWaitTime > 0) {
+    console.log(`[Anty-Ban API] Blokada kolejki. Czekam ${myWaitTime} ms...`);
+    await delay(myWaitTime);
+  }
+
   const response = await apiRequest({
     path: `/Player/${episodeId}`,
     port: 8443,
@@ -697,6 +716,9 @@ const handleDownloading = async (
   presetEpisodes = null,
   presetPreferHighest = null,
 ) => {
+
+  let lastFetchPromise = Promise.resolve();
+
   const linksData = await findFirstValidEpisodeLinks(
     cookies,
     episodes,
@@ -810,33 +832,37 @@ const handleDownloading = async (
   );
 
   let processed = 0;
-  let fetchSequence = 0;
+
+  if (typeof global.nextAllowedFetchTime !== "number") {
+    global.nextAllowedFetchTime = Date.now();
+  }
+
   await runWithConcurrency(
     pendingTasks,
     effectiveConcurrency,
     async ({ episode, fullPath }) => {
       processed += 1;
       const prefix = `[${processed}/${pendingTasks.length}]`;
-      const fetchIndex = fetchSequence++;
-      const fetchDelayMs = config.fetch_stagger_ms;
 
-      if (fetchDelayMs > 0 && fetchIndex > 0) {
-        const waitMs = fetchIndex * fetchDelayMs;
-        console.log(`${prefix} Czekam ${waitMs} ms przed pobraniem linków...`);
-        await delay(waitMs);
-      }
-
-      console.log(`\n${prefix} Przetwarzanie: ${episode.title}`);
       try {
-        const episodeLinks = await retryAsync(
-          () => fetchEpisodeLinks(cookies, episode.ep_id, animeSlug),
-          config.retry_attempts,
-          (error, attempt) => {
-            console.log(
-              `${prefix} Próba ${attempt}/${config.retry_attempts} nieudana: ${error.message}`,
-            );
-          },
-        );
+        const staggerMs = config.fetch_stagger_ms || 2500; 
+        let now = Date.now();
+        let myWaitTime = 0;
+
+        if (global.nextAllowedFetchTime > now) {
+          myWaitTime = global.nextAllowedFetchTime - now;
+          global.nextAllowedFetchTime += staggerMs;
+        } else {
+          global.nextAllowedFetchTime = now + staggerMs;
+        }
+
+        if (myWaitTime > 0) {
+          console.log(`\n${prefix} [Anty-Ban] Blokada kolejki. Czekam ${myWaitTime} ms przed pobraniem linków...`);
+          await delay(myWaitTime);
+        }
+
+        console.log(`\n${prefix} Pobieram linki dla: ${episode.title}`);
+        const episodeLinks = await fetchEpisodeLinks(cookies, episode.ep_id, animeSlug);
 
         const fixedQualityLink = episodeLinks.find(
           (link) => link.res === selectedQuality,
@@ -1101,7 +1127,7 @@ async function main() {
     console.clear();
     console.log(
       figlet.textSync("OgladajAnime", { font: "4Max" }),
-      "scrapper by k0aziu (v1.2)",
+      "bulkscrapper by rafxi, base from k0aziu (v1.0)",
     );
     console.log("");
     console.log(
